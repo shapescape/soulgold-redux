@@ -132,7 +132,7 @@ const excludedDexSpecies = new Set([
   "SPECIES_TERAPAGOS_TERASTAL",
   "SPECIES_TERAPAGOS_STELLAR",
 ]);
-const innateUnlockLevels = [75, 85, 95];
+const innateUnlockLevels = [20, 40, 60];
 const machineLocationOverrides = {
   MOVE_X_SCISSOR: "Azalea Town (mart, after 4th badge)",
 };
