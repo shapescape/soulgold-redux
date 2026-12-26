@@ -1,0 +1,47 @@
+name: Build playable patch
+
+# The runner must be trusted and privately provisioned with the exact base ROM.
+# Never run untrusted pull-request code on this runner.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  patch:
+    runs-on: [self-hosted, linux, soulgold-patch]
+    timeout-minutes: 90
+    env:
+      BASE_ROM: ${{ vars.SOULGOLD_BASE_ROM }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify private base ROM
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$BASE_ROM" && test -f "$BASE_ROM" || { echo 'Configure SOULGOLD_BASE_ROM to an absolute path on this runner.' >&2; exit 1; }
+          printf '%s  %s\n' f3ae088181bf583e55daf962a92bb46f4f1d07b7 "$BASE_ROM" | sha1sum -c -
+      - name: Build game and patch
+        shell: bash
+        run: |
+          set -euo pipefail
+          make -j"$(nproc)" all
+          make BPS_BASE="$BASE_ROM" BPS_PATCH=soulgold-redux.bps bps
+      - name: Verify patch round trip
+        shell: bash
+        run: |
+          set -euo pipefail
+          tools/flips/flips --apply soulgold-redux.bps "$BASE_ROM" "$RUNNER_TEMP/soulgold-roundtrip.gba"
+          cmp Soulgold_Beta_1.gba "$RUNNER_TEMP/soulgold-roundtrip.gba"
+          rm -f "$RUNNER_TEMP/soulgold-roundtrip.gba"
+          sha256sum soulgold-redux.bps > checksums.txt
+      - name: Upload patch
+        uses: actions/upload-artifact@v4
+        with:
+          name: soulgold-redux-patch-${{ github.sha }}
+          path: |
+            soulgold-redux.bps
+            checksums.txt
+          if-no-files-found: error
+          retention-days: 30
