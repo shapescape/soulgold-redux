@@ -12,6 +12,14 @@
 #include "constants/pokemon.h"
 #include "constants/species.h"
 
+static void ResetSaleParty(void)
+{
+    // Function tests clear save blocks, but gPlayerParty survives between tests.
+    // Otherwise CompactPartySlots can pull an unrelated mon into the sold slot.
+    ZeroPlayerPartyMons();
+    CalculatePlayerPartyCount();
+}
+
 static void CreateSaleMon(u8 partyIndex, u16 species, u8 level)
 {
     CreateMonWithIVs(&gPlayerParty[partyIndex], species, level, 0, OTID_STRUCT_PLAYER_ID, 0);
@@ -44,6 +52,7 @@ static void TrySellBoxMon(u8 boxId, u8 boxPosition)
 
 TEST("Magikarp sale removes a valid Magikarp and refreshes party count")
 {
+    ResetSaleParty();
     CreateSaleMon(0, SPECIES_MAGIKARP, 10);
     CreateSaleMon(1, SPECIES_BULBASAUR, 10);
     SetMoney(&gSaveBlock1Ptr->money, 0);
@@ -60,6 +69,7 @@ TEST("Magikarp sale rejects an Egg")
 {
     bool8 isEgg = TRUE;
 
+    ResetSaleParty();
     CreateSaleMon(0, SPECIES_BULBASAUR, 10);
     CreateSaleMon(1, SPECIES_MAGIKARP, 10);
     SetMonData(&gPlayerParty[1], MON_DATA_IS_EGG, &isEgg);
@@ -74,6 +84,7 @@ TEST("Magikarp sale rejects the last usable Pokemon")
 {
     bool8 isEgg = TRUE;
 
+    ResetSaleParty();
     CreateSaleMon(0, SPECIES_MAGIKARP, 10);
     CreateSaleMon(1, SPECIES_BULBASAUR, 10);
     SetMonData(&gPlayerParty[1], MON_DATA_IS_EGG, &isEgg);
@@ -88,6 +99,7 @@ TEST("Magikarp sale rejects held Mail without orphaning it")
 {
     u8 mailId;
 
+    ResetSaleParty();
     CreateSaleMon(0, SPECIES_BULBASAUR, 10);
     CreateSaleMon(1, SPECIES_MAGIKARP, 10);
     mailId = GiveMailToMonByItemId(&gPlayerParty[1], ITEM_ORANGE_MAIL);
@@ -104,6 +116,7 @@ TEST("Magikarp sale rejects an ordinary held item")
 {
     u16 heldItem = ITEM_NUGGET;
 
+    ResetSaleParty();
     CreateSaleMon(0, SPECIES_BULBASAUR, 10);
     CreateSaleMon(1, SPECIES_MAGIKARP, 10);
     SetMonData(&gPlayerParty[1], MON_DATA_HELD_ITEM, &heldItem);
@@ -117,6 +130,7 @@ TEST("Magikarp sale rejects an ordinary held item")
 
 TEST("Magikarp sale rejects a payout that would exceed the money cap")
 {
+    ResetSaleParty();
     CreateSaleMon(0, SPECIES_BULBASAUR, 10);
     CreateSaleMon(1, SPECIES_MAGIKARP, 10);
     SetMoney(&gSaveBlock1Ptr->money, MAX_MONEY - 1999);
@@ -130,6 +144,7 @@ TEST("Magikarp sale rejects a payout that would exceed the money cap")
 
 TEST("Magikarp sale permits a payout that exactly reaches the money cap")
 {
+    ResetSaleParty();
     CreateSaleMon(0, SPECIES_BULBASAUR, 10);
     CreateSaleMon(1, SPECIES_MAGIKARP, 10);
     SetMoney(&gSaveBlock1Ptr->money, MAX_MONEY - 2000);
@@ -142,6 +157,7 @@ TEST("Magikarp sale permits a payout that exactly reaches the money cap")
 
 TEST("Magikarp sale recognizes a level 100 Magikarp")
 {
+    ResetSaleParty();
     CreateSaleMon(0, SPECIES_BULBASAUR, 10);
     CreateSaleMon(1, SPECIES_MAGIKARP, MAX_LEVEL);
     SetMoney(&gSaveBlock1Ptr->money, 0);
@@ -156,6 +172,7 @@ TEST("Magikarp sale removes a boxed Magikarp without applying the last party mon
 {
     struct BoxPokemon *boxMon;
 
+    ResetSaleParty();
     CreateSaleMon(0, SPECIES_BULBASAUR, 10);
     boxMon = CreateSaleBoxMon(0, 0, SPECIES_MAGIKARP, 10);
     SetMoney(&gSaveBlock1Ptr->money, 0);
@@ -170,7 +187,10 @@ TEST("Magikarp sale removes a boxed Magikarp without applying the last party mon
 
 TEST("Magikarp sale recognizes a boxed level 100 Magikarp")
 {
-    struct BoxPokemon *boxMon = CreateSaleBoxMon(0, 0, SPECIES_MAGIKARP, MAX_LEVEL);
+    struct BoxPokemon *boxMon;
+
+    ResetSaleParty();
+    boxMon = CreateSaleBoxMon(0, 0, SPECIES_MAGIKARP, MAX_LEVEL);
 
     SetMoney(&gSaveBlock1Ptr->money, 0);
     TrySellBoxMon(0, 0);
@@ -181,8 +201,11 @@ TEST("Magikarp sale recognizes a boxed level 100 Magikarp")
 
 TEST("Magikarp sale rejects and preserves a boxed held item")
 {
-    struct BoxPokemon *boxMon = CreateSaleBoxMon(0, 0, SPECIES_MAGIKARP, 10);
+    struct BoxPokemon *boxMon;
     u16 heldItem = ITEM_NUGGET;
+
+    ResetSaleParty();
+    boxMon = CreateSaleBoxMon(0, 0, SPECIES_MAGIKARP, 10);
 
     SetBoxMonData(boxMon, MON_DATA_HELD_ITEM, &heldItem);
     TrySellBoxMon(0, 0);
@@ -194,8 +217,11 @@ TEST("Magikarp sale rejects and preserves a boxed held item")
 
 TEST("Magikarp sale rejects a boxed Egg")
 {
-    struct BoxPokemon *boxMon = CreateSaleBoxMon(0, 0, SPECIES_MAGIKARP, 10);
+    struct BoxPokemon *boxMon;
     bool8 isEgg = TRUE;
+
+    ResetSaleParty();
+    boxMon = CreateSaleBoxMon(0, 0, SPECIES_MAGIKARP, 10);
 
     SetBoxMonData(boxMon, MON_DATA_IS_EGG, &isEgg);
     TrySellBoxMon(0, 0);
@@ -206,6 +232,7 @@ TEST("Magikarp sale rejects a boxed Egg")
 
 TEST("Magikarp sale rejects invalid PC coordinates")
 {
+    ResetSaleParty();
     TrySellBoxMon(0, IN_BOX_COUNT);
 
     EXPECT_EQ(gSpecialVar_Result, FALSE);
@@ -217,7 +244,7 @@ TEST("Magikarp sale command reports its save effect before mutating party data")
         removegenericmon SPECIES_MAGIKARP;
     );
 
-    ZeroPlayerPartyMons();
+    ResetSaleParty();
     CreateSaleMon(0, SPECIES_MAGIKARP, 10);
     CreateSaleMon(1, SPECIES_BULBASAUR, 10);
     gSpecialVar_0x8004 = 0;
@@ -225,5 +252,22 @@ TEST("Magikarp sale command reports its save effect before mutating party data")
     EXPECT(!Script_HasNoEffect(script));
     EXPECT_EQ(GetMonData(&gPlayerParty[0], MON_DATA_SPECIES), SPECIES_MAGIKARP);
     EXPECT_EQ(GetMonData(&gPlayerParty[1], MON_DATA_SPECIES), SPECIES_BULBASAUR);
+    EXPECT_EQ(gPlayerPartyCount, 2);
+}
+
+TEST("Magikarp sale preserves and compacts a later occupied party slot")
+{
+    ResetSaleParty();
+    CreateSaleMon(0, SPECIES_BULBASAUR, 10);
+    CreateSaleMon(1, SPECIES_MAGIKARP, MAX_LEVEL);
+    CreateSaleMon(PARTY_SIZE - 1, SPECIES_PIKACHU, 10);
+    SetMoney(&gSaveBlock1Ptr->money, 0);
+
+    TrySellPartyMon(1);
+
+    EXPECT_EQ(gSpecialVar_Result, MON_SATISFACTORY);
+    EXPECT_EQ(GetMonData(&gPlayerParty[0], MON_DATA_SPECIES), SPECIES_BULBASAUR);
+    EXPECT_EQ(GetMonData(&gPlayerParty[1], MON_DATA_SPECIES), SPECIES_PIKACHU);
+    EXPECT_EQ(GetMonData(&gPlayerParty[PARTY_SIZE - 1], MON_DATA_SPECIES), SPECIES_NONE);
     EXPECT_EQ(gPlayerPartyCount, 2);
 }
