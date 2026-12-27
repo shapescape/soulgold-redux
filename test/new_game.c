@@ -6,9 +6,11 @@
 #include "pokemon.h"
 #include "replay_options.h"
 #include "test/test.h"
+#include "constants/abilities.h"
 #include "constants/flags.h"
 #include "constants/party_menu.h"
 #include "constants/pokemon.h"
+#include "constants/species.h"
 #include "constants/vars.h"
 
 TEST("A fresh new game defaults to 2x battle speed")
@@ -19,6 +21,25 @@ TEST("A fresh new game defaults to 2x battle speed")
 
     EXPECT_EQ(VarGet(VAR_BATTLE_SPEED), OPTIONS_BATTLE_SCENE_2X);
     EXPECT_EQ((u8)gSaveBlock2Ptr->optionsBattleSpeed, OPTIONS_BATTLE_SCENE_2X);
+}
+
+TEST("A fresh new game unlocks all three innate slots immediately")
+{
+    struct Pokemon mon;
+
+    NewGameInitData();
+    EXPECT(FlagGet(FLAG_ALL_INNATES_UNLOCKED));
+    EXPECT(!FlagGet(FLAG_REPLAY_NO_INNATES));
+    CreateMonWithIVs(&mon, SPECIES_VENUSAUR, 1, 0, OTID_STRUCT_PLAYER_ID, 0);
+
+    for (u32 slot = 1; slot <= MAX_MON_INNATES; slot++)
+    {
+        enum Ability innate = GetSpeciesInnate(SPECIES_VENUSAUR, slot);
+        ASSUME(innate != ABILITY_NONE);
+        EXPECT(IsInnateUnlockedByLevel(slot, 1));
+        EXPECT(BoxMonHasInnate(&mon.box, innate));
+        EXPECT(MonHasTrait(&mon, innate));
+    }
 }
 
 TEST("Starting a new game preserves settings selected from the main menu")

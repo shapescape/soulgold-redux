@@ -245,6 +245,8 @@ void NewGameInitData(void)
     PlayTimeCounter_Reset();
     ClearPokedexFlags();
     InitEventData();
+    // New adventures have all innate slots available from the beginning.
+    FlagSet(FLAG_ALL_INNATES_UNLOCKED);
     FlagSet(FLAG_NATIONAL_DEX_MIGRATION_COMPLETE);
     FlagSet(FLAG_INFINITE_HELD_ITEMS_MIGRATION_COMPLETE);
     ClearTVShowData();
