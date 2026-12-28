@@ -5,6 +5,7 @@
 #include "frontier_util.h"
 #include "battle_message.h"
 #include "battle_tent.h"
+#include "caps.h"
 #include "battle_factory.h"
 #include "bg.h"
 #include "contest.h"
@@ -34,6 +35,7 @@
 #include "pokemon_sprite_visualizer.h"
 #include "pokemon_storage_system.h"
 #include "pokemon_summary_screen.h"
+#include "pokemon_training.h"
 #include "pokerus.h"
 #include "region_map.h"
 #include "scanline_effect.h"
@@ -182,6 +184,9 @@ static EWRAM_DATA struct PokemonSummaryScreenData
     u16 bgTilemapBuffers[PSS_PAGE_COUNT][2][0x400];
     u8 mode;
     u8 skillsPageMode;
+    struct PokemonTraining training;
+    u8 trainingWindow;
+    u8 trainingRow;
     bool8 isBoxMon;
     u8 curMonIndex;
     u8 maxMonIndex;
@@ -226,6 +231,9 @@ static bool8 ExtractMonDataToSummaryStruct(struct Pokemon *);
 static void SetDefaultTilemaps(void);
 static void CloseSummaryScreen(u8);
 static void Task_HandleInput(u8);
+static void Task_EditTraining(u8);
+static void OpenTrainingEditor(u8);
+static void ShowTrainingPrompt(void);
 static void ChangeSummaryPokemon(u8, s8);
 static void Task_ChangeSummaryMon(u8);
 static s8 AdvanceMonIndex(s8);
@@ -752,6 +760,17 @@ static const struct WindowTemplate sPageInfoTemplate[] =
         .baseBlock = 467 + offset,
     };
 #endif
+static const struct WindowTemplate sTrainingWindowTemplate =
+{
+    .bg = 0,
+    .tilemapLeft = 12,
+    .tilemapTop = 4,
+    .width = 18,
+    .height = 16,
+    .paletteNum = 15,
+    .baseBlock = 467 + offset,
+};
+
 static const struct WindowTemplate sPageSkillsTemplate[] =
 {
     [PSS_DATA_WINDOW_SKILLS_HELD_ITEM] = {
@@ -1948,6 +1967,11 @@ static void Task_HandleInput(u8 taskId)
             BeginCloseSummaryScreen(taskId);
         }
         else if (JOY_NEW(START_BUTTON)
+                 && sMonSummaryScreen->currPageIndex == PSS_PAGE_SKILLS)
+        {
+            OpenTrainingEditor(taskId);
+        }
+        else if (JOY_NEW(START_BUTTON)
                 && ShouldShowMoveRelearner()
                 && sMonSummaryScreen->currPageIndex == PSS_PAGE_BATTLE_MOVES)
         {
@@ -2140,7 +2164,7 @@ static bool32 HasCachedRelearnableMoves(enum MoveRelearnerStates state)
 
 static bool32 AreTutorMovesUnlocked(void)
 {
-    return FlagGet(FLAG_TUTOR_MOVES_UNLOCKED);
+    return TRUE;
 }
 
 static bool32 AreEggMovesUnlocked(void)
@@ -2342,6 +2366,8 @@ static void Task_ChangeSummaryMon(u8 taskId)
         else
         {
             ClearWindowTilemap(PSS_LABEL_WINDOW_PROMPT_RELEARN);
+            if (sMonSummaryScreen->currPageIndex == PSS_PAGE_SKILLS)
+                ShowTrainingPrompt();
         }
         break;
     case 5:
@@ -3518,6 +3544,176 @@ static void PrintTextOnWindow(u8 windowId, const u8 *string, u8 x, u8 y, u8 line
     PrintTextOnWindowWithFont(windowId, string, x, y, lineSpacing, colorId, FONT_NORMAL);
 }
 
+static bool32 CanOpenTrainingEditor(void)
+{
+    return !gMain.inBattle
+        && !sMonSummaryScreen->isBoxMon
+        && !sMonSummaryScreen->lockMovesFlag
+        && sMonSummaryScreen->monList.mons == gPlayerParty
+        && sMonSummaryScreen->curMonIndex < gPlayerPartyCount
+        && (sMonSummaryScreen->mode == SUMMARY_MODE_NORMAL
+            || sMonSummaryScreen->mode == SUMMARY_MODE_RELEARNER_BATTLE)
+        && !InBattleFactory()
+        && !InSlateportBattleTent()
+        && CanEditPokemonTraining(&sMonSummaryScreen->currentMon);
+}
+
+static void ShowTrainingPrompt(void)
+{
+    const u8 window = PSS_LABEL_WINDOW_PROMPT_RELEARN;
+    if (!CanOpenTrainingEditor())
+    {
+        ClearWindowTilemap(window);
+        return;
+    }
+
+    FillWindowPixelBuffer(window, PIXEL_FILL(0));
+    PutWindowTilemap(window);
+    PrintTextOnWindowWithFont(window, COMPOUND_STRING("{START_BUTTON} TRAIN"), 15, 4, 0, 0, FONT_SMALL);
+    CopyWindowToVram(window, COPYWIN_FULL);
+}
+
+static const u8 sTrainingStatOrder[] = {STAT_HP, STAT_ATK, STAT_DEF, STAT_SPATK, STAT_SPDEF, STAT_SPEED};
+
+static void PrintTrainingText(u8 window, const u8 *text, u8 x, u8 y, bool32 selected, u8 font)
+{
+    static const u8 colors[][3] =
+    {
+        {TEXT_COLOR_WHITE, TEXT_COLOR_DARK_GRAY, TEXT_COLOR_LIGHT_GRAY},
+        {TEXT_COLOR_WHITE, TEXT_COLOR_RED, TEXT_COLOR_LIGHT_RED},
+    };
+    AddTextPrinterParameterized4(window, font, x, y, 0, 0, colors[selected], 0, text);
+}
+
+static void DrawTrainingEditor(void)
+{
+    const u8 window = sMonSummaryScreen->trainingWindow;
+    const struct PokemonTraining *training = &sMonSummaryScreen->training;
+    const struct NatureInfo *nature = &gNaturesInfo[training->nature];
+    u8 number[9];
+    u8 natureEffect[32];
+    u8 *end;
+    u32 cap = min(GetCurrentEVCap(), MAX_TOTAL_EVS);
+
+    FillWindowPixelBuffer(window, PIXEL_FILL(TEXT_COLOR_WHITE));
+    PrintTrainingText(window, COMPOUND_STRING("Training"), 5, 0, FALSE, FONT_NORMAL);
+    for (u32 row = 0; row < NUM_STATS; row++)
+    {
+        u8 stat = sTrainingStatOrder[row];
+        u8 y = 15 + row * 12;
+        bool32 selected = row == sMonSummaryScreen->trainingRow;
+        if (selected)
+            PrintTrainingText(window, COMPOUND_STRING(">"), 3, y, TRUE, FONT_NORMAL);
+        PrintTrainingText(window, gStatNamesTable[stat], 14, y, selected, FONT_NORMAL);
+        ConvertIntToDecimalStringN(number, training->evs[stat], STR_CONV_MODE_RIGHT_ALIGN, 3);
+        PrintTrainingText(window, number, 103, y, selected, FONT_NORMAL);
+    }
+    if (sMonSummaryScreen->trainingRow == NUM_STATS)
+        PrintTrainingText(window, COMPOUND_STRING(">"), 3, 87, TRUE, FONT_NORMAL);
+    PrintTrainingText(window, COMPOUND_STRING("Nature"), 14, 87, FALSE, FONT_NORMAL);
+    PrintTrainingText(window, nature->name, 63, 87, sMonSummaryScreen->trainingRow == NUM_STATS, FONT_NORMAL);
+    if (nature->statUp != nature->statDown)
+    {
+        end = StringCopy(natureEffect, COMPOUND_STRING("+"));
+        end = StringCopy(end, gStatNamesTable[nature->statUp]);
+        end = StringCopy(end, COMPOUND_STRING(" -"));
+        StringCopy(end, gStatNamesTable[nature->statDown]);
+    }
+    else
+        StringCopy(natureEffect, COMPOUND_STRING("Neutral stats"));
+    PrintTrainingText(window, natureEffect, 5, 101, FALSE, FONT_SMALL);
+
+    end = ConvertIntToDecimalStringN(number, GetPokemonTrainingEVTotal(training), STR_CONV_MODE_LEFT_ALIGN, 4);
+    end = StringCopy(end, COMPOUND_STRING("/"));
+    ConvertIntToDecimalStringN(end, cap, STR_CONV_MODE_LEFT_ALIGN, 3);
+    PrintTrainingText(window, number, 87, 0, FALSE, FONT_NORMAL);
+    PrintTrainingText(window, COMPOUND_STRING("A Apply  B Cancel  L/R 32 EV"), 5, 115, FALSE, FONT_SMALL);
+    PutWindowTilemap(window);
+    CopyWindowToVram(window, COPYWIN_FULL);
+}
+
+static void OpenTrainingEditor(u8 taskId)
+{
+    if (!CanOpenTrainingEditor())
+        return;
+
+    ReadPokemonTraining(&sMonSummaryScreen->currentMon, &sMonSummaryScreen->training);
+    ClearPageWindowTilemaps(PSS_PAGE_SKILLS);
+    sMonSummaryScreen->trainingWindow = AddWindow(&sTrainingWindowTemplate);
+    if (sMonSummaryScreen->trainingWindow == WINDOW_NONE)
+    {
+        PrintPageSpecificText(PSS_PAGE_SKILLS);
+        PutPageWindowTilemaps(PSS_PAGE_SKILLS);
+        ScheduleBgCopyTilemapToVram(0);
+        return;
+    }
+    sMonSummaryScreen->trainingRow = 0;
+    DrawTrainingEditor();
+    PlaySE(SE_SELECT);
+    gTasks[taskId].func = Task_EditTraining;
+}
+
+static void Task_EditTraining(u8 taskId)
+{
+    struct PokemonTraining *training = &sMonSummaryScreen->training;
+    u8 row = sMonSummaryScreen->trainingRow;
+    s32 delta = 0;
+
+    if (gPaletteFade.active)
+        return;
+    if (JOY_NEW(A_BUTTON | B_BUTTON))
+    {
+        if (JOY_NEW(A_BUTTON))
+        {
+            struct Pokemon *mon = &gPlayerParty[sMonSummaryScreen->curMonIndex];
+            if (!ApplyPokemonTraining(mon, training))
+            {
+                PlaySE(SE_FAILURE);
+                return;
+            }
+            CopyMonToSummaryStruct(&sMonSummaryScreen->currentMon);
+            sMonSummaryScreen->summary.mintNature = training->nature;
+        }
+        ClearWindowTilemap(sMonSummaryScreen->trainingWindow);
+        RemoveWindow(sMonSummaryScreen->trainingWindow);
+        PrintPageSpecificText(PSS_PAGE_SKILLS);
+        ShowMonSkillsInfo(taskId, sMonSummaryScreen->skillsPageMode);
+        PutPageWindowTilemaps(PSS_PAGE_SKILLS);
+        ScheduleBgCopyTilemapToVram(0);
+        PlaySE(SE_SELECT);
+        gTasks[taskId].func = Task_HandleInput;
+        return;
+    }
+    if (JOY_REPEAT(DPAD_UP))
+        sMonSummaryScreen->trainingRow = (row + NUM_STATS) % (NUM_STATS + 1);
+    else if (JOY_REPEAT(DPAD_DOWN))
+        sMonSummaryScreen->trainingRow = (row + 1) % (NUM_STATS + 1);
+    else if (JOY_REPEAT(DPAD_LEFT))
+        delta = -1;
+    else if (JOY_REPEAT(DPAD_RIGHT))
+        delta = 1;
+    else if (JOY_REPEAT(L_BUTTON) && row < NUM_STATS)
+        delta = -32;
+    else if (JOY_REPEAT(R_BUTTON) && row < NUM_STATS)
+        delta = 32;
+    else
+        return;
+
+    if (delta != 0 && row == NUM_STATS)
+        training->nature = (training->nature + delta + NUM_NATURES) % NUM_NATURES;
+    else if (delta != 0)
+    {
+        u8 stat = sTrainingStatOrder[row];
+        u32 total = GetPokemonTrainingEVTotal(training);
+        u32 cap = min(GetCurrentEVCap(), MAX_TOTAL_EVS);
+        if (delta > 0 && total < cap && training->evs[stat] < MAX_PER_STAT_EVS)
+            training->evs[stat] += min((u32)delta, min(cap - total, MAX_PER_STAT_EVS - training->evs[stat]));
+        else if (delta < 0)
+            training->evs[stat] = max(0, (s32)training->evs[stat] + delta);
+    }
+    DrawTrainingEditor();
+}
+
 static void PrintTextOnWindowToFitPx(u8 windowId, const u8 *string, u8 x, u8 y, u8 lineSpacing, u8 colorId, u32 width)
 {
     u32 fontId = GetFontIdToFit(string, FONT_NORMAL, 0, width);
@@ -3699,6 +3895,7 @@ static void PutPageWindowTilemaps(u8 page)
         PutWindowTilemap(PSS_LABEL_WINDOW_POKEMON_SKILLS_EXP);
         if (ShouldShowIvEvPrompt())
             PutWindowTilemap(PSS_LABEL_WINDOW_PROMPT_UTILITY);
+        ShowTrainingPrompt();
         break;
     case PSS_PAGE_BATTLE_MOVES:
         PutWindowTilemap(PSS_LABEL_WINDOW_BATTLE_MOVES_TITLE);
@@ -3751,7 +3948,7 @@ static void ClearPageWindowTilemaps(u8 page)
         ClearWindowTilemap(PSS_LABEL_WINDOW_POKEMON_SKILLS_STATS_RIGHT);
         ClearWindowTilemap(PSS_LABEL_WINDOW_POKEMON_SKILLS_EXP);
         if (ShouldShowIvEvPrompt())
-            ClearPageWindowTilemaps(PSS_LABEL_WINDOW_PROMPT_UTILITY);
+            ClearWindowTilemap(PSS_LABEL_WINDOW_PROMPT_UTILITY);
         ClearWindowTilemap(PSS_LABEL_WINDOW_PROMPT_RELEARN);
         break;
     case PSS_PAGE_BATTLE_MOVES:
@@ -5400,6 +5597,7 @@ static void KeepMoveSelectorVisible(u8 firstSpriteId)
 static inline bool32 ShouldShowMoveRelearner(void)
 {
     return (P_SUMMARY_SCREEN_MOVE_RELEARNER
+         && !gMain.inBattle
          && !sMonSummaryScreen->lockMovesFlag
          && sMonSummaryScreen->mode != SUMMARY_MODE_BOX_CURSOR
          && sMonSummaryScreen->hasRelearnableMoves
@@ -5539,6 +5737,12 @@ static void Task_HandleInput_LongDescription(u8 taskId)
 static void ShowRelearnPrompt(void)
 {
     u32 currPage = sMonSummaryScreen->currPageIndex;
+
+    if (currPage == PSS_PAGE_SKILLS)
+    {
+        ShowTrainingPrompt();
+        return;
+    }
 
     if (!ShouldShowMoveRelearner() || currPage != PSS_PAGE_BATTLE_MOVES)
     {

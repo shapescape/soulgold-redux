@@ -134,16 +134,20 @@ order: 1
 - Kitakami has an Audino/Blissey trainer for a fee of 10,000 pokedollars.
 
 ### Nature mints?
-- Olivine beach cafe sells them.
+- From a party Pokémon's summary, open **Skills** and press **Start** to open
+  Training. Select **Nature** and use Left or Right to change the stat effects,
+  just as a mint would. Olivine beach café also sells mints.
 
 ### Ability changing?
 - Battle Factory (after 3rd gym) offers them for playing a few rounds. Few can also be found in the overworld.
 
 ### Tutor moves?
-- There's a tutor move master in Olivine City in the top-right house who will sell you infinite access to all Tutor moves for 44444 pokedollars. After buying it, you can teach tutor moves from the summary screen.
+- Open a Pokémon's summary, go to **Battle Moves**, and press **Start**.
+  Switch to **Tutor Moves** with Left or Right in the move list. Compatible
+  tutor moves are free as soon as you have a Pokémon.
 
 ### Egg moves?
-- Blackthorn City egg move master sells you infinite access to egg moves for 88888 pokedollars similar to tutor move master.
+- The Blackthorn City Egg Move Master unlocks Egg Moves for 88,888.
 
 ### Why do innates unlock so late?
 - They are meant to act as a form of postgame progression. Most Pokémon stop learning moves around 60~ usually, so this gives something to look forward to after that. If you really want to play with innates during the main game, you can activate them from the bookcase behind the starter case table in Elm's lab. However this will be a very unbalanced experience and not the intended way to play.
@@ -152,10 +156,14 @@ order: 1
 - Fishing and Battle Factory (after gym 3) can net you feather items which permanently raise your IVs by 4 with each use. Additionally Hyper Training is available in Rinto Village with Bottle Caps (which can also be obtained by fishing with Super Rod).
 
 ### Raising EVs?
-- EV items such as Power Weight have been greatly buffed, and they are buyable in Goldenrod. Additionally vitamins like Protein are not capped at 100 EVs anymore, and there are EX versions of the items that raise the stats instantly to max.
+- From **Summary → Skills → Start**, select a stat with Up or Down. Change
+  it by one EV with Left or Right, or use L and R to change it by 32.
+  Press A to apply both EV and nature edits, or B to discard them.
+  The top of the editor shows the total EVs and current cap.
 
 ### Lowering EVs?
-- Goldenrod Dept. Store sells EV reducing berries?
+- The Training editor can also lower EVs directly. EV-reducing berries are
+  available at Goldenrod Department Store.
 
 ## Items, money, and Pickup
 
