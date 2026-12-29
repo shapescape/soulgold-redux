@@ -1,4 +1,5 @@
 #include "global.h"
+#include "achievements.h"
 #include "caps.h"
 #include "pokemon_training.h"
 
@@ -65,5 +66,21 @@ bool32 ApplyPokemonTraining(struct Pokemon *mon, const struct PokemonTraining *t
     }
     SetMonData(mon, MON_DATA_HIDDEN_NATURE, &training->nature);
     CalculateMonStats(mon);
+    return TRUE;
+}
+
+bool32 TryTrainPokemonLevel(struct Pokemon *mon)
+{
+    if (!CanEditPokemonTraining(mon))
+        return FALSE;
+
+    u32 exp = GetRareCandyTargetExp(mon, 1);
+    if (exp == 0)
+        return FALSE;
+
+    SetMonData(mon, MON_DATA_EXP, &exp);
+    CalculateMonStats(mon);
+    if (GetMonData(mon, MON_DATA_LEVEL) == MAX_LEVEL)
+        Achievement_Unlock(ACH_PEAK_OF_POWER);
     return TRUE;
 }

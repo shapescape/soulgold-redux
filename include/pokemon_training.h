@@ -14,5 +14,6 @@ bool32 CanEditPokemonTraining(struct Pokemon *mon);
 void ReadPokemonTraining(struct Pokemon *mon, struct PokemonTraining *training);
 u32 GetPokemonTrainingEVTotal(const struct PokemonTraining *training);
 bool32 ApplyPokemonTraining(struct Pokemon *mon, const struct PokemonTraining *training);
+bool32 TryTrainPokemonLevel(struct Pokemon *mon);
 
 #endif

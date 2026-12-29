@@ -3570,34 +3570,13 @@ bool8 PokemonUseItemEffects(struct Pokemon *mon, enum Item item, u8 partyIndex, 
 
                 if (param == 0) // Rare Candy
                 {
-                    u16 species = GetMonData(mon, MON_DATA_SPECIES);
-                    u32 currentExp = GetMonData(mon, MON_DATA_EXP);
-                    u32 level = GetMonData(mon, MON_DATA_LEVEL, NULL);
-                    u32 targetLevel = level + itemCount;
-                    u32 maxLevel = MAX_LEVEL;
-
-                    if (B_RARE_CANDY_CAP && GetCurrentExpCapType() != EXP_CAP_NONE)
-                        maxLevel = min(GetCurrentLevelCap(), MAX_LEVEL);
-
-                    targetLevel = min(targetLevel, maxLevel);
-                    if (targetLevel > level)
-                    {
-                        dataUnsigned = gExperienceTables[gSpeciesInfo[species].growthRate][targetLevel];
-                        if (dataUnsigned <= currentExp)
-                            dataUnsigned = 0;
-                    }
+                    dataUnsigned = GetRareCandyTargetExp(mon, itemCount);
                 }
                 else if (param - 1 < ARRAY_COUNT(sExpCandyExperienceTable)) // EXP Candies
                 {
                     u16 species = GetMonData(mon, MON_DATA_SPECIES);
                     u32 currentExp = GetMonData(mon, MON_DATA_EXP);
-                    u32 maxExpLevel = MAX_LEVEL;
-                    u32 maxExp;
-
-                    if (B_RARE_CANDY_CAP && GetCurrentExpCapType() != EXP_CAP_NONE)
-                        maxExpLevel = min(GetCurrentLevelCap(), MAX_LEVEL);
-
-                    maxExp = gExperienceTables[gSpeciesInfo[species].growthRate][maxExpLevel];
+                    u32 maxExp = gExperienceTables[gSpeciesInfo[species].growthRate][GetLevelUpItemLevelLimit()];
                     if (currentExp < maxExp)
                     {
                         dataUnsigned = (sExpCandyExperienceTable[param - 1] * itemCount) + currentExp;
@@ -5286,6 +5265,19 @@ bool8 TryIncrementMonLevel(struct Pokemon *mon)
         SetMonData(mon, MON_DATA_LEVEL, &nextLevel);
         return TRUE;
     }
+}
+
+u32 GetRareCandyTargetExp(struct Pokemon *mon, u32 quantity)
+{
+    u32 level = GetMonData(mon, MON_DATA_LEVEL);
+    u32 limit = GetLevelUpItemLevelLimit();
+    if (level >= limit || quantity == 0)
+        return 0;
+
+    u16 species = GetMonData(mon, MON_DATA_SPECIES);
+    u32 targetLevel = level + min(quantity, limit - level);
+    u32 exp = gExperienceTables[gSpeciesInfo[species].growthRate][targetLevel];
+    return exp > GetMonData(mon, MON_DATA_EXP) ? exp : 0;
 }
 
 bool8 TryDecrementMonLevel(struct Pokemon *mon)
