@@ -20,6 +20,7 @@
 
 u32 GetCurrentLevelCap(void);
 u32 GetCurrentExpCapType(void);
+u32 GetLevelUpItemLevelLimit(void);
 u32 GetSoftLevelCapExpValue(u32 level, u32 expValue);
 u32 GetCurrentEVCap(void);
 

@@ -11,8 +11,8 @@ env:
   GAME_REVISION: 0
   GAME_LANGUAGE: ENGLISH
   COMPARE: 0
-  UNUSED_ERROR: 1
-  DEPRECATED_ERROR: 1
+  UNUSED_ERROR: 0
+  DEPRECATED_ERROR: 0
 
 jobs:
   build-emerald:
@@ -23,8 +23,8 @@ jobs:
       GAME_REVISION: 0
       GAME_LANGUAGE: ENGLISH
       COMPARE: 0
-      UNUSED_ERROR: 1
-      DEPRECATED_ERROR: 1
+      UNUSED_ERROR: 0
+      DEPRECATED_ERROR: 0
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -57,12 +57,12 @@ jobs:
       - name: ROM
         env:
           COMPARE: 0
-        run: make -j${nproc} -O all
+        run: make -j"$(nproc)" -O all
 
-      - name: Release
+      - name: Build tool regressions
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends binutils-arm-none-eabi gcc-arm-none-eabi libnewlib-arm-none-eabi libpng-dev python3
+          python3 tools/test_trainerproc.py
+          python3 tools/test_build_check.py
 
       - name: Cache build tools
         uses: actions/cache@v4

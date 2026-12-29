@@ -996,7 +996,7 @@ static bool32 AreEggMovesUnlocked(void)
 
 static bool32 AreTutorMovesUnlocked(void)
 {
-    return FlagGet(FLAG_TUTOR_MOVES_UNLOCKED);
+    return CheckRelearnerStateFlag(MOVE_RELEARNER_TUTOR_MOVES);
 }
 
 static s8 GetRelearnerPageCycleDirection(void)

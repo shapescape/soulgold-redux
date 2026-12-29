@@ -9,11 +9,13 @@
 #include "battle.h"
 #include "battle_anim.h"
 #include "battle_controllers.h"
+#include "battle_factory.h"
 #include "battle_gfx_sfx_util.h"
 #include "battle_interface.h"
 #include "battle_pike.h"
 #include "battle_pyramid.h"
 #include "battle_pyramid_bag.h"
+#include "battle_tent.h"
 #include "item_icon.h"
 #include "bg.h"
 #include "contest.h"
@@ -63,6 +65,7 @@
 #include "pokemon_jump.h"
 #include "pokemon_storage_system.h"
 #include "pokemon_summary_screen.h"
+#include "pokemon_training.h"
 #include "pokedex.h"
 #include "pokedex_plus_hgss.h"
 #include "region_map.h"
@@ -266,6 +269,7 @@ enum {
     BUTTON_PROMPT_CONFIRM,
     BUTTON_PROMPT_SWITCH,
     BUTTON_PROMPT_BOXES,
+    BUTTON_PROMPT_TRAIN,
 };
 
 // EWRAM vars
@@ -299,6 +303,7 @@ static EWRAM_DATA u8 sFusionFirstMonSlot = 0; // Fusion item: selected first mon
 static EWRAM_DATA u16 sFusionFirstMonSpecies = 0; // Fusion item: selected first mon species
 static EWRAM_DATA u8 sInitialLevel = 0;
 static EWRAM_DATA u8 sFinalLevel = 0;
+static EWRAM_DATA bool8 sLevelTraining = FALSE;
 static EWRAM_DATA u8 sHoverCursorSpriteId = 0;
 static EWRAM_DATA u8 sItemIconSpriteId = 0;
 static EWRAM_DATA u8 sSelectFrameSpriteIds[7] = {0}; // Left + 5 middle + Right
@@ -545,6 +550,8 @@ static void BufferMonStatsToTaskData(struct Pokemon *, s16 *);
 static void ItemUseCB_ReverseCandy(u8, TaskFunc);
 static void UpdateMonDisplayInfoAfterRareCandy(u8, struct Pokemon *);
 static void Task_DisplayLevelUpStatsPg1(u8);
+static bool32 CanOpenPartyLevelTraining(void);
+static void OpenPartyLevelTraining(u8);
 static void DisplayLevelUpStatsPg1(u8);
 static void Task_DisplayLevelUpStatsPg2(u8);
 static void DisplayLevelUpStatsPg2(u8);
@@ -640,7 +647,6 @@ static void CB2_ReopenPartyMenuFromPC(void);
 // Multiuse item code from Kasen
 static void DisplayGiveHowManyMessage(void);
 static bool8 DoesItemIncreaseEV(u8 itemType);
-static bool8 ShouldLevelUpItemUseLevelCap(void);
 static u16 GetMaxLevelUpItemQuantity(struct Pokemon *mon, u8 holdEffectParam, u16 quantityInBag);
 static void ClearHowManyItemsWindow(u8 taskId);
 static void PrintHowManyItemsWindow(u8 taskId);
@@ -1981,6 +1987,11 @@ void Task_HandleChooseMonInput(u8 taskId)
             HandleChooseMonCancel(taskId, slotPtr);
             break;
         case START_BUTTON:
+            if (CanOpenPartyLevelTraining())
+            {
+                OpenPartyLevelTraining(taskId);
+                break;
+            }
             if (sPartyMenuInternal->chooseHalf && IsBattleEntrySelectionComplete())
             {
                 PlaySE(SE_SELECT);
@@ -3227,6 +3238,9 @@ static void ShowSelectedMonInfo(void)
 
 static inline u8 GetButtonPromptType(void)
 {
+    if (gPartyMenu.slotId >= 0 && gPartyMenu.slotId < gPlayerPartyCount && CanOpenPartyLevelTraining())
+        return BUTTON_PROMPT_TRAIN;
+
     if (SWSH_PARTY_MENU_PC_ACCESS
         && gPartyMenu.action == PARTY_ACTION_CHOOSE_MON
         && gPartyMenu.layout == PARTY_LAYOUT_SINGLE
@@ -3236,6 +3250,8 @@ static inline u8 GetButtonPromptType(void)
 
     return BUTTON_PROMPT_NONE;
 }
+
+static const u8 sMenuText_Train[] = _("Train");
 
 static const struct {
     u8 iconType;
@@ -3247,6 +3263,7 @@ static const struct {
     [BUTTON_PROMPT_CONFIRM] = {BUTTON_START,  25, sMenuText_Confirm, 60},
     [BUTTON_PROMPT_SWITCH]  = {BUTTON_L,      15,  sMenuText_Switch, 45},
     [BUTTON_PROMPT_BOXES]   = {BUTTON_R,      15,   sMenuText_Boxes, 41},
+    [BUTTON_PROMPT_TRAIN]   = {BUTTON_START,  25,   sMenuText_Train, 51},
 };
 
 static void ShowButtonPrompt(u8 type)
@@ -3282,13 +3299,15 @@ static void ShowButtonPrompt(u8 type)
         canShowBoxes = TRUE;
     };
 
-    // Build ordered draw list (Switch first when present)
+    // Keep the existing Switch and Boxes prompts together when both are enabled.
     u8 drawList[2];
     u8 drawCount = 0;
     if (canShowSwitch)
         drawList[drawCount++] = BUTTON_PROMPT_SWITCH;
     if (canShowBoxes)
         drawList[drawCount++] = BUTTON_PROMPT_BOXES;
+    if (type == BUTTON_PROMPT_TRAIN && drawCount < ARRAY_COUNT(drawList))
+        drawList[drawCount++] = BUTTON_PROMPT_TRAIN;
 
     if (drawCount > 0)
     {
@@ -8078,7 +8097,7 @@ static void CB2_ReturnToPartyMenuWhileLearningMove(void)
 {
     if (sFinalLevel != 0)
         SetMonData(&gPlayerParty[gPartyMenu.slotId], MON_DATA_LEVEL, &sFinalLevel); // to avoid displaying incorrect level
-    if (GetItemFieldFunc(gSpecialVar_ItemId) == ItemUseOutOfBattle_RareCandy && gPartyMenu.menuType == PARTY_MENU_TYPE_FIELD && CheckBagHasItem(gSpecialVar_ItemId, 1))
+    if (!sLevelTraining && GetItemFieldFunc(gSpecialVar_ItemId) == ItemUseOutOfBattle_RareCandy && gPartyMenu.menuType == PARTY_MENU_TYPE_FIELD && CheckBagHasItem(gSpecialVar_ItemId, 1))
         InitPartyMenu(PARTY_MENU_TYPE_FIELD, PARTY_LAYOUT_SINGLE, PARTY_ACTION_USE_ITEM, TRUE, PARTY_MSG_NONE, Task_ReturnToPartyMenuWhileLearningMove, gPartyMenu.exitCallback);
     else
         InitPartyMenu(PARTY_MENU_TYPE_FIELD, PARTY_LAYOUT_SINGLE, PARTY_ACTION_CHOOSE_MON, TRUE, PARTY_MSG_NONE, Task_ReturnToPartyMenuWhileLearningMove, gPartyMenu.exitCallback);
@@ -8317,6 +8336,8 @@ static void UpdateMonDisplayInfoAfterRareCandy(u8 slot, struct Pokemon *mon)
     DisplayPartyPokemonHPBarCheck(mon, &sPartyMenuBoxes[slot]);
     UpdatePartyMonHPBar(sPartyMenuBoxes[slot].monSpriteId, mon);
     AnimatePartySlot(slot, 1);
+    if (sLevelTraining)
+        ShowSelectedMonInfo();
     ScheduleBgCopyTilemapToVram(0);
 }
 
@@ -8428,15 +8449,19 @@ static void CB2_ReturnToPartyMenuUsingRareCandy(void)
     SetMainCallback2(CB2_ShowPartyMenuForItemUse);
 }
 
+#include "party_menu_level_training.inc.c"
+
 static void PartyMenuTryEvolution(u8 taskId)
 {
     struct Pokemon *mon = &gPlayerParty[gPartyMenu.slotId];
     u32 targetSpecies = SPECIES_NONE;
     bool32 canStopEvo = TRUE;
+    bool32 levelTraining = sLevelTraining;
 
     // Resets values to 0 so other means of teaching moves doesn't overwrite levels
     sInitialLevel = 0;
     sFinalLevel = 0;
+    sLevelTraining = FALSE;
 
     targetSpecies = GetEvolutionTargetSpecies(mon, EVO_MODE_NORMAL, ITEM_NONE, NULL, &canStopEvo, CHECK_EVO);
 
@@ -8444,7 +8469,9 @@ static void PartyMenuTryEvolution(u8 taskId)
     {
         GetEvolutionTargetSpecies(mon, EVO_MODE_NORMAL, ITEM_NONE, NULL, &canStopEvo, DO_EVO);
         FreePartyPointers();
-        if (GetItemFieldFunc(gSpecialVar_ItemId) == ItemUseOutOfBattle_RareCandy && gPartyMenu.menuType == PARTY_MENU_TYPE_FIELD && CheckBagHasItem(gSpecialVar_ItemId, 1))
+        if (levelTraining)
+            gCB2_AfterEvolution = CB2_ReturnToPartyMenuAfterLevelTraining;
+        else if (GetItemFieldFunc(gSpecialVar_ItemId) == ItemUseOutOfBattle_RareCandy && gPartyMenu.menuType == PARTY_MENU_TYPE_FIELD && CheckBagHasItem(gSpecialVar_ItemId, 1))
             gCB2_AfterEvolution = CB2_ReturnToPartyMenuUsingRareCandy;
         else
             gCB2_AfterEvolution = gPartyMenu.exitCallback;
@@ -8453,7 +8480,7 @@ static void PartyMenuTryEvolution(u8 taskId)
     }
     else
     {
-        if (gPartyMenu.menuType == PARTY_MENU_TYPE_FIELD && CheckBagHasItem(gSpecialVar_ItemId, 1))
+        if (levelTraining || (gPartyMenu.menuType == PARTY_MENU_TYPE_FIELD && CheckBagHasItem(gSpecialVar_ItemId, 1)))
             gTasks[taskId].func = Task_ReturnToChooseMonAfterText;
         else
             gTasks[taskId].func = Task_ClosePartyMenuAfterText;
@@ -11124,35 +11151,17 @@ static bool8 DoesItemIncreaseEV(u8 itemType)
     }
 }
 
-static bool8 ShouldLevelUpItemUseLevelCap(void)
-{
-    u32 expCapType = GetCurrentExpCapType();
-
-    return B_RARE_CANDY_CAP && (expCapType == EXP_CAP_SOFT || expCapType == EXP_CAP_HARD);
-}
-
 static u16 GetMaxLevelUpItemQuantity(struct Pokemon *mon, u8 holdEffectParam, u16 quantityInBag)
 {
     u32 species = GetMonData(mon, MON_DATA_SPECIES);
     u32 growthRate = gSpeciesInfo[species].growthRate;
     u32 level = GetMonData(mon, MON_DATA_LEVEL);
-    u32 levelCap = GetCurrentLevelCap();
+    u32 levelCap = GetLevelUpItemLevelLimit();
     u32 currentExp = GetMonData(mon, MON_DATA_EXP);
     u32 maxQuantity;
 
-    if (quantityInBag == 0 || level >= MAX_LEVEL)
+    if (quantityInBag == 0 || level >= levelCap)
         return 0;
-
-    if (ShouldLevelUpItemUseLevelCap())
-    {
-        levelCap = min(levelCap, MAX_LEVEL);
-        if (level >= levelCap)
-            return 0;
-    }
-    else
-    {
-        levelCap = MAX_LEVEL;
-    }
 
     if (holdEffectParam == 0)
     {

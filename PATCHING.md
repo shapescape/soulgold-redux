@@ -1,0 +1,7 @@
+# Building a downloadable patch
+
+The manual **Build playable patch** workflow builds the current revision and uploads a BPS patch and SHA-256 checksum as a GitHub Actions artifact. The patch requires an unmodified Pokémon Emerald (USA) base with SHA-1 `f3ae088181bf583e55daf962a92bb46f4f1d07b7`. Apply it to your own matching base with a BPS-compatible patcher; the resulting GBA file is the playable game. Do not upload the base ROM, the built ROM or saves to GitHub.
+
+GitHub-hosted runners cannot access a private local ROM automatically. This workflow therefore needs a trusted self-hosted Linux Actions runner with the `soulgold-patch` label, the dependencies in `docs/install/linux/UBUNTU.md`, Git, and network access to clone the Flips version specified in `tools/flips/Makefile`. Put your legally obtained base outside the checkout and configure the repository Actions variable `SOULGOLD_BASE_ROM` to its absolute path on that runner. Restrict who can dispatch workflows and change the code; never run untrusted pull requests on this runner. The workflow verifies the base checksum, builds, applies the patch back to the base, and compares the result byte-for-byte before uploading only the patch and checksum. A runner and matching base are still required before the workflow can produce an artifact.
+
+The existing nightly release workflow publishes a pre-existing `nightly.bps`; it does not build the game or generate a patch. The manual patch workflow does not modify releases.

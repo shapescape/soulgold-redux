@@ -371,12 +371,14 @@ $(OBJ_DIR)/ld_script_test.ld: $(LD_SCRIPT_TEST)
 	cd $(OBJ_DIR) && sed "s#tools/#../../tools/#g" ../../$(LD_SCRIPT_TEST) > ld_script_test.ld
 
 $(TESTELF): $(OBJ_DIR)/ld_script_test.ld $(OBJS) $(TEST_OBJS) libagbsyscall tools check-tools
+	$(file >$(OBJ_DIR)/$(notdir $@).objects.rsp,$(OBJS_REL) $(TEST_OBJS_REL))
 	@echo "cd $(OBJ_DIR) && $(LD) -T ld_script_test.ld -o ../../$@ <objects> <test-objects> <lib>"
-	@cd $(OBJ_DIR) && $(LD) $(TESTLDFLAGS) -T ld_script_test.ld -o ../../$@ $(OBJS_REL) $(TEST_OBJS_REL) $(LIB)
+	@cd $(OBJ_DIR) && $(LD) $(TESTLDFLAGS) -T ld_script_test.ld -o ../../$@ @$(notdir $@).objects.rsp $(LIB)
 	$(FIX) $@ -t"$(TITLE)" -c$(GAME_CODE) -m$(MAKER_CODE) -r$(REVISION) -d0 --silent
 	$(PATCHELF) $@ gTestRunnerArgv "$(TESTS:%*=%)\0"
 
 $(TESTELF:.elf=-%.elf): $(OBJ_DIR)/ld_script_test.ld $(OBJS) $(TEST_OBJS) libagbsyscall tools check-tools
+	$(file >$(OBJ_DIR)/$(notdir $@).objects.rsp,$(OBJS_REL))
 	@echo "cd $(OBJ_DIR) && $(LD) -T ld_script_test.ld -o ../../$@ <objects> <test-shard-$*> <lib>"
 	@cd $(OBJ_DIR) && { \
 		shard=$*; \
@@ -389,7 +391,8 @@ $(TESTELF:.elf=-%.elf): $(OBJ_DIR)/ld_script_test.ld $(OBJS) $(TEST_OBJS) libagb
 			fi; \
 			i=$$((i + 1)); \
 		done; \
-		$(LD) $(TESTLDFLAGS) -T ld_script_test.ld -o ../../$@ $(OBJS_REL) $$test_objs $(LIB); \
+		printf '%s\n' $$test_objs >> $(notdir $@).objects.rsp; \
+		$(LD) $(TESTLDFLAGS) -T ld_script_test.ld -o ../../$@ @$(notdir $@).objects.rsp $(LIB); \
 	}
 	$(FIX) $@ -t"$(TITLE)" -c$(GAME_CODE) -m$(MAKER_CODE) -r$(REVISION) -d0 --silent
 	$(PATCHELF) $@ gTestRunnerArgv "$(TESTS:%*=%)\0"
@@ -404,14 +407,19 @@ check: TEST_SKIP_DUPLICATE_TRAIT_TESTS := \x01
 check-all: TEST_SKIP_DUPLICATE_TRAIT_TESTS := \x00
 check check-all: $(TEST_SHARD_ELFS)
 	@set -e; \
+	failed=0; \
 	printf 'Running %s test shard(s). Each test summary below is for one shard, not the full suite.\n' "$(words $^)"; \
 	for elf in $^; do \
 		headless="$${elf%.elf}-headless.elf"; \
 		printf '\n== Running %s ==\n' "$$elf"; \
 		cp "$$elf" "$$headless"; \
-		$(PATCHELF) "$$headless" gTestRunnerHeadless '\x01' gTestRunnerSkipIsFail "$(TEST_SKIP_IS_FAIL)" gTestRunnerSkipDuplicateTraitTests "$(TEST_SKIP_DUPLICATE_TRAIT_TESTS)"; \
-		$(ROMTESTHYDRA) $(ROMTEST) $(OBJCOPY) "$$headless"; \
-	done
+		$(PATCHELF) "$$headless" gTestRunnerArgv "$(TESTS:%*=%)\0" gTestRunnerHeadless '\x01' gTestRunnerSkipIsFail "$(TEST_SKIP_IS_FAIL)" gTestRunnerSkipDuplicateTraitTests "$(TEST_SKIP_DUPLICATE_TRAIT_TESTS)"; \
+		if ! $(ROMTESTHYDRA) $(ROMTEST) $(OBJCOPY) "$$headless"; then \
+			printf 'FAILED shard: %s\n' "$$elf"; \
+			failed=1; \
+		fi; \
+	done; \
+	exit $$failed
 
 # Other rules
 check-song-config:
@@ -639,14 +647,16 @@ ifneq ($(LTO),0)
 LDFLAGS := -march=armv4t -mabi=apcs-gnu -mcpu=arm7tdmi -Xlinker -Map=../../$(MAP) -Xlinker --print-memory-usage -Xassembler -meabi=5 -Xassembler -march=armv4t -Xassembler -mcpu=arm7tdmi -Xlinker --gc-sections
 LDFLAGS += -Xlinker -flto=auto
 $(ELF): $(LD_SCRIPT) $(OBJS) libagbsyscall
+	$(file >$(OBJ_DIR)/$(notdir $@).objects.rsp,$(OBJS_REL))
 	@echo "cd $(OBJ_DIR) && $(ARMCC) $(LDFLAGS) -T ../../$< -o ../../$@ <objs> <libs>"
-	+@cd $(OBJ_DIR) && $(ARMCC) $(LDFLAGS) -T ../../$< -o ../../$@ $(OBJS_REL) $(LIB)
+	+@cd $(OBJ_DIR) && $(ARMCC) $(LDFLAGS) -T ../../$< -o ../../$@ @$(notdir $@).objects.rsp $(LIB)
 	$(FIX) $@ -t"$(TITLE)" -c$(GAME_CODE) -m$(MAKER_CODE) -r$(REVISION) --silent
 else
 # Output .map file, memory usage readout and gc sections to clean-up unused data
 LDFLAGS = -Map ../../$(MAP) --print-memory-usage --gc-sections
 $(ELF): $(LD_SCRIPT) $(OBJS) libagbsyscall
-	@cd $(OBJ_DIR) && $(LD) $(LDFLAGS) -T ../../$<  -o ../../$@ $(OBJS_REL) $(LIB) | cat
+	$(file >$(OBJ_DIR)/$(notdir $@).objects.rsp,$(OBJS_REL))
+	@cd $(OBJ_DIR) && $(LD) $(LDFLAGS) -T ../../$<  -o ../../$@ @$(notdir $@).objects.rsp $(LIB) | cat
 	@echo "cd $(OBJ_DIR) && $(LD) $(LDFLAGS) -T ../../$< -o ../../$@ <objs> <libs> | cat"
 	$(FIX) $@ -t"$(TITLE)" -c$(GAME_CODE) -m$(MAKER_CODE) -r$(REVISION) --silent
 endif

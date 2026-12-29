@@ -2260,7 +2260,7 @@ int main(int argc, char *argv[])
     }
     else
     {
-        source_file = fopen(source_path, "r");
+        source_file = fopen(source_path, "rb");
         if (source_file == NULL)
         {
             fprintf(stderr, "could not open '%s' for reading\n", source_path);
@@ -2289,6 +2289,17 @@ int main(int argc, char *argv[])
             goto exit;
         }
     }
+
+    // Native Windows preprocessors emit CRLF even when the input uses LF.
+    // Normalize it before parsing so line markers and attributes behave alike.
+    int normalized_n = 0;
+    for (int i = 0; i < source_buffer_n; i++)
+    {
+        if (source_buffer[i] == '\r' && i + 1 < source_buffer_n && source_buffer[i + 1] == '\n')
+            continue;
+        source_buffer[normalized_n++] = source_buffer[i];
+    }
+    source_buffer_n = normalized_n;
 
     struct Source source = {
         .path = real_source_path ? real_source_path : source_path,

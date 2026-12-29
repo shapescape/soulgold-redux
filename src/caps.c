@@ -55,6 +55,13 @@ u32 GetCurrentExpCapType(void)
     }
 }
 
+u32 GetLevelUpItemLevelLimit(void)
+{
+    if (B_RARE_CANDY_CAP && GetCurrentExpCapType() != EXP_CAP_NONE)
+        return min(GetCurrentLevelCap(), MAX_LEVEL);
+    return MAX_LEVEL;
+}
+
 u32 GetSoftLevelCapExpValue(u32 level, u32 expValue)
 {
     static const u32 sExpScalingDown[5] = { 4, 8, 16, 32, 64 };
