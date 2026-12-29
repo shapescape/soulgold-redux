@@ -54,6 +54,59 @@ TEST("Training: invalid nature, stat and total EV values leave the original mon 
     EXPECT_EQ(memcmp(&mon, &before, sizeof(mon)), 0);
 }
 
+TEST("Training: edit all IVs and recalculate stats using the persisted values")
+{
+    struct Pokemon mon, restored;
+    struct PokemonTraining training;
+    const u8 ivs[NUM_STATS] = {31, 1, 7, 0, 24, 13};
+    CreateMonWithIVs(&mon, SPECIES_PIKACHU, 50, 0, OTID_STRUCT_PLAYER_ID, MAX_PER_STAT_IVS);
+    u32 speed = GetMonData(&mon, MON_DATA_SPEED);
+    ReadPokemonTraining(&mon, &training);
+    memcpy(training.ivs, ivs, sizeof(ivs));
+
+    EXPECT(ApplyPokemonTraining(&mon, &training));
+    EXPECT(GetMonData(&mon, MON_DATA_SPEED) < speed);
+    BoxMonToMon(&mon.box, &restored);
+    for (u32 stat = 0; stat < NUM_STATS; stat++)
+        EXPECT_EQ(GetMonData(&restored, MON_DATA_HP_IV + stat), ivs[stat]);
+    EXPECT_EQ(GetMonData(&restored, MON_DATA_SPEED), GetMonData(&mon, MON_DATA_SPEED));
+}
+
+TEST("Training: preserve existing Hyper Training until its IV is changed")
+{
+    struct Pokemon mon;
+    struct PokemonTraining training;
+    const u8 hyperTrained = TRUE;
+    CreateMonWithIVs(&mon, SPECIES_PIKACHU, 50, 0, OTID_STRUCT_PLAYER_ID, 0);
+    SetMonData(&mon, MON_DATA_HYPER_TRAINED_ATK, &hyperTrained);
+    SetMonData(&mon, MON_DATA_HYPER_TRAINED_SPEED, &hyperTrained);
+    ReadPokemonTraining(&mon, &training);
+    EXPECT_EQ(training.ivs[STAT_ATK], MAX_PER_STAT_IVS);
+    EXPECT_EQ(training.ivs[STAT_SPEED], MAX_PER_STAT_IVS);
+    training.ivs[STAT_SPEED] = 4;
+
+    EXPECT(ApplyPokemonTraining(&mon, &training));
+    EXPECT(GetMonData(&mon, MON_DATA_HYPER_TRAINED_ATK));
+    EXPECT_EQ(GetMonData(&mon, MON_DATA_ATK_IV), 0);
+    EXPECT(!GetMonData(&mon, MON_DATA_HYPER_TRAINED_SPEED));
+    EXPECT_EQ(GetMonData(&mon, MON_DATA_SPEED_IV), 4);
+}
+
+TEST("Training: reject out-of-range IVs before applying any edits")
+{
+    struct Pokemon mon;
+    struct PokemonTraining training;
+    CreateMonWithIVs(&mon, SPECIES_PIKACHU, 50, 0, OTID_STRUCT_PLAYER_ID, 0);
+    struct Pokemon before = mon;
+    ReadPokemonTraining(&mon, &training);
+    training.ivs[STAT_HP] = MAX_PER_STAT_IVS;
+    training.ivs[STAT_SPDEF] = MAX_PER_STAT_IVS + 1;
+    training.nature = NATURE_JOLLY;
+
+    EXPECT(!ApplyPokemonTraining(&mon, &training));
+    EXPECT_EQ(memcmp(&mon, &before, sizeof(mon)), 0);
+}
+
 TEST("Training: empty slots and Eggs cannot be edited")
 {
     struct Pokemon mon = {0};

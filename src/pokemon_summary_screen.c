@@ -187,6 +187,7 @@ static EWRAM_DATA struct PokemonSummaryScreenData
     struct PokemonTraining training;
     u8 trainingWindow;
     u8 trainingRow;
+    bool8 trainingEditIVs;
     bool8 isBoxMon;
     u8 curMonIndex;
     u8 maxMonIndex;
@@ -3589,6 +3590,8 @@ static void DrawTrainingEditor(void)
 {
     const u8 window = sMonSummaryScreen->trainingWindow;
     const struct PokemonTraining *training = &sMonSummaryScreen->training;
+    const bool32 editIVs = sMonSummaryScreen->trainingEditIVs;
+    const u8 *values = editIVs ? training->ivs : training->evs;
     const struct NatureInfo *nature = &gNaturesInfo[training->nature];
     u8 number[9];
     u8 natureEffect[32];
@@ -3596,7 +3599,7 @@ static void DrawTrainingEditor(void)
     u32 cap = min(GetCurrentEVCap(), MAX_TOTAL_EVS);
 
     FillWindowPixelBuffer(window, PIXEL_FILL(TEXT_COLOR_WHITE));
-    PrintTrainingText(window, COMPOUND_STRING("Training"), 5, 0, FALSE, FONT_NORMAL);
+    PrintTrainingText(window, editIVs ? COMPOUND_STRING("Training IVs") : COMPOUND_STRING("Training EVs"), 5, 0, FALSE, FONT_NORMAL);
     for (u32 row = 0; row < NUM_STATS; row++)
     {
         u8 stat = sTrainingStatOrder[row];
@@ -3605,7 +3608,7 @@ static void DrawTrainingEditor(void)
         if (selected)
             PrintTrainingText(window, COMPOUND_STRING(">"), 3, y, TRUE, FONT_NORMAL);
         PrintTrainingText(window, gStatNamesTable[stat], 14, y, selected, FONT_NORMAL);
-        ConvertIntToDecimalStringN(number, training->evs[stat], STR_CONV_MODE_RIGHT_ALIGN, 3);
+        ConvertIntToDecimalStringN(number, values[stat], STR_CONV_MODE_RIGHT_ALIGN, 3);
         PrintTrainingText(window, number, 103, y, selected, FONT_NORMAL);
     }
     if (sMonSummaryScreen->trainingRow == NUM_STATS)
@@ -3623,11 +3626,18 @@ static void DrawTrainingEditor(void)
         StringCopy(natureEffect, COMPOUND_STRING("Neutral stats"));
     PrintTrainingText(window, natureEffect, 5, 101, FALSE, FONT_SMALL);
 
-    end = ConvertIntToDecimalStringN(number, GetPokemonTrainingEVTotal(training), STR_CONV_MODE_LEFT_ALIGN, 4);
-    end = StringCopy(end, COMPOUND_STRING("/"));
-    ConvertIntToDecimalStringN(end, cap, STR_CONV_MODE_LEFT_ALIGN, 3);
-    PrintTrainingText(window, number, 87, 0, FALSE, FONT_NORMAL);
-    PrintTrainingText(window, COMPOUND_STRING("A Apply  B Cancel  L/R 32 EV"), 5, 115, FALSE, FONT_SMALL);
+    if (editIVs)
+        PrintTrainingText(window, COMPOUND_STRING("L/R 8"), 106, 1, FALSE, FONT_SMALL);
+    else
+    {
+        end = ConvertIntToDecimalStringN(number, GetPokemonTrainingEVTotal(training), STR_CONV_MODE_LEFT_ALIGN, 4);
+        end = StringCopy(end, COMPOUND_STRING("/"));
+        ConvertIntToDecimalStringN(end, cap, STR_CONV_MODE_LEFT_ALIGN, 3);
+        PrintTrainingText(window, number, 87, 0, FALSE, FONT_NORMAL);
+        PrintTrainingText(window, COMPOUND_STRING("L/R 32"), 100, 101, FALSE, FONT_SMALL);
+    }
+    PrintTrainingText(window, editIVs ? COMPOUND_STRING("A Apply  B Cancel  {SELECT_BUTTON} EVs")
+                                    : COMPOUND_STRING("A Apply  B Cancel  {SELECT_BUTTON} IVs"), 5, 115, FALSE, FONT_SMALL);
     PutWindowTilemap(window);
     CopyWindowToVram(window, COPYWIN_FULL);
 }
@@ -3648,6 +3658,7 @@ static void OpenTrainingEditor(u8 taskId)
         return;
     }
     sMonSummaryScreen->trainingRow = 0;
+    sMonSummaryScreen->trainingEditIVs = FALSE;
     DrawTrainingEditor();
     PlaySE(SE_SELECT);
     gTasks[taskId].func = Task_EditTraining;
@@ -3656,6 +3667,8 @@ static void OpenTrainingEditor(u8 taskId)
 static void Task_EditTraining(u8 taskId)
 {
     struct PokemonTraining *training = &sMonSummaryScreen->training;
+    const bool32 editIVs = sMonSummaryScreen->trainingEditIVs;
+    const s32 step = editIVs ? 8 : 32;
     u8 row = sMonSummaryScreen->trainingRow;
     s32 delta = 0;
 
@@ -3684,7 +3697,9 @@ static void Task_EditTraining(u8 taskId)
         gTasks[taskId].func = Task_HandleInput;
         return;
     }
-    if (JOY_REPEAT(DPAD_UP))
+    if (JOY_NEW(SELECT_BUTTON))
+        sMonSummaryScreen->trainingEditIVs = !editIVs;
+    else if (JOY_REPEAT(DPAD_UP))
         sMonSummaryScreen->trainingRow = (row + NUM_STATS) % (NUM_STATS + 1);
     else if (JOY_REPEAT(DPAD_DOWN))
         sMonSummaryScreen->trainingRow = (row + 1) % (NUM_STATS + 1);
@@ -3693,9 +3708,9 @@ static void Task_EditTraining(u8 taskId)
     else if (JOY_REPEAT(DPAD_RIGHT))
         delta = 1;
     else if (JOY_REPEAT(L_BUTTON) && row < NUM_STATS)
-        delta = -32;
+        delta = -step;
     else if (JOY_REPEAT(R_BUTTON) && row < NUM_STATS)
-        delta = 32;
+        delta = step;
     else
         return;
 
@@ -3704,12 +3719,17 @@ static void Task_EditTraining(u8 taskId)
     else if (delta != 0)
     {
         u8 stat = sTrainingStatOrder[row];
-        u32 total = GetPokemonTrainingEVTotal(training);
-        u32 cap = min(GetCurrentEVCap(), MAX_TOTAL_EVS);
-        if (delta > 0 && total < cap && training->evs[stat] < MAX_PER_STAT_EVS)
-            training->evs[stat] += min((u32)delta, min(cap - total, MAX_PER_STAT_EVS - training->evs[stat]));
-        else if (delta < 0)
-            training->evs[stat] = max(0, (s32)training->evs[stat] + delta);
+        if (editIVs)
+            training->ivs[stat] = min(MAX_PER_STAT_IVS, max(0, (s32)training->ivs[stat] + delta));
+        else
+        {
+            u32 total = GetPokemonTrainingEVTotal(training);
+            u32 cap = min(GetCurrentEVCap(), MAX_TOTAL_EVS);
+            if (delta > 0 && total < cap && training->evs[stat] < MAX_PER_STAT_EVS)
+                training->evs[stat] += min((u32)delta, min(cap - total, MAX_PER_STAT_EVS - training->evs[stat]));
+            else if (delta < 0)
+                training->evs[stat] = max(0, (s32)training->evs[stat] + delta);
+        }
     }
     DrawTrainingEditor();
 }

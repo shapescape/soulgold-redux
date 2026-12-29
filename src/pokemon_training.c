@@ -12,7 +12,11 @@ bool32 CanEditPokemonTraining(struct Pokemon *mon)
 void ReadPokemonTraining(struct Pokemon *mon, struct PokemonTraining *training)
 {
     for (u32 stat = 0; stat < NUM_STATS; stat++)
+    {
         training->evs[stat] = GetMonData(mon, MON_DATA_HP_EV + stat);
+        training->ivs[stat] = GetMonData(mon, MON_DATA_HYPER_TRAINED_HP + stat)
+            ? MAX_PER_STAT_IVS : GetMonData(mon, MON_DATA_HP_IV + stat);
+    }
     training->nature = GetMonData(mon, MON_DATA_HIDDEN_NATURE);
 }
 
@@ -36,6 +40,8 @@ bool32 ApplyPokemonTraining(struct Pokemon *mon, const struct PokemonTraining *t
     ReadPokemonTraining(mon, &old);
     for (u32 stat = 0; stat < NUM_STATS; stat++)
     {
+        if (training->ivs[stat] > MAX_PER_STAT_IVS)
+            return FALSE;
         if (training->evs[stat] <= old.evs[stat])
             continue;
         if (training->evs[stat] > MAX_PER_STAT_EVS)
@@ -48,7 +54,15 @@ bool32 ApplyPokemonTraining(struct Pokemon *mon, const struct PokemonTraining *t
         return FALSE;
 
     for (u32 stat = 0; stat < NUM_STATS; stat++)
+    {
         SetMonData(mon, MON_DATA_HP_EV + stat, &training->evs[stat]);
+        if (training->ivs[stat] != old.ivs[stat])
+        {
+            const u8 hyperTrained = FALSE;
+            SetMonData(mon, MON_DATA_HP_IV + stat, &training->ivs[stat]);
+            SetMonData(mon, MON_DATA_HYPER_TRAINED_HP + stat, &hyperTrained);
+        }
+    }
     SetMonData(mon, MON_DATA_HIDDEN_NATURE, &training->nature);
     CalculateMonStats(mon);
     return TRUE;

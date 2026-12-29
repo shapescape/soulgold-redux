@@ -6,6 +6,7 @@
 struct PokemonTraining
 {
     u8 evs[NUM_STATS];
+    u8 ivs[NUM_STATS];
     u8 nature;
 };
 
